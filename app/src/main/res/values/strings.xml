@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">应用锁</string>
+    <string name="accessibility_service_label">应用锁防护</string>
+    <string name="accessibility_service_description">用于检测你已上锁的应用何时进入前台，以便立即显示解锁界面。仅读取窗口所属应用包名与窗口层级，不读取任何界面文字或内容。</string>
+    <string name="notification_listener_label">应用锁 · 通知拦截</string>
+</resources>
