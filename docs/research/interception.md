@@ -1200,3 +1200,13 @@ private fun reconcile() {
 | root 增强 | 2.5 / 6.1 RootBridge 可选 P2 | 无 root 功能完整可用 |
 
 
+
+---
+
+## 附录 C：2026-11-29 真机实测更正
+
+- 原文 §3.6 提到 root 下 `am force-stop` 可能移除最近任务条目：**实测不成立**。在 Android 17（Redmi）上：单独 `am force-stop` 后 task 仍保留在最近任务（Activities=[]），缩略图仍显示原内容；先 force-stop 再删快照文件才变空白。
+- 实测可让最近任务卡片与缩略图一起消失的命令是 `su -c 'cmd activity stack remove <taskId>'`（root），代价是 task 被销毁、应用冷启动。
+- 删除 `/data/system_ce/0/snapshots/<uuid>/<taskId>.*` 文件后，recent 画面不变（TaskSnapshotCache 内存命中）；重启桌面/`cmd activity idle-maintenance` 均无效，需框架/整机重启才可能生效（推断）。
+- 详见 `docs/research/recents-thumbnail.md`。
+

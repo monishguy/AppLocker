@@ -1,9 +1,7 @@
 package com.monish.applocker.ui.about
 
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,15 +29,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.monish.applocker.ui.settings.components.AppLegalInfo
+import com.monish.applocker.ui.settings.components.LegalTextDialog
 
 /**
  * 关于页：应用名与版本、隐私说明、已知限制、开源组件许可。
@@ -53,7 +57,8 @@ fun AboutScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val versionText = remember(context) { loadVersionText(context) }
+    val versionText = remember(context) { "版本 " + AppLegalInfo.versionLine(context) }
+    var showLicenseDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -121,6 +126,13 @@ fun AboutScreen(
                 )
             }
 
+            AboutSectionTitle("软件仓库")
+            AboutLinkCard(
+                title = "GitHub 仓库",
+                value = AppLegalInfo.repositoryUrl,
+                onClick = { AppLegalInfo.openRepository(context) },
+            )
+
             AboutSectionTitle("隐私说明")
             AboutBulletList(
                 items = listOf(
@@ -149,9 +161,15 @@ fun AboutScreen(
 
             AboutSectionTitle("开源许可")
             Text(
-                text = "本应用使用了以下开源组件，均以 Apache License 2.0 授权，版权归各自所有者：",
+                text = "本应用以 MIT License 授权；使用的第三方开源组件见下，均以 Apache License 2.0 授权，版权归各自所有者。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            AboutLinkCard(
+                title = AppLegalInfo.licenseLine,
+                value = "查看完整 MIT 许可证文本",
+                onClick = { showLicenseDialog = true },
             )
             Spacer(Modifier.height(12.dp))
             Surface(
@@ -182,6 +200,13 @@ fun AboutScreen(
                 }
             }
 
+            AboutSectionTitle("免责声明")
+            Text(
+                text = AppLegalInfo.disclaimerText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
             Spacer(Modifier.height(24.dp))
             Text(
                 text = "数据仅保存在本机，不上传任何应用使用记录。",
@@ -190,6 +215,44 @@ fun AboutScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 32.dp),
+            )
+        }
+    }
+
+    if (showLicenseDialog) {
+        LegalTextDialog(
+            title = "开源许可证",
+            text = AppLegalInfo.mitLicenseText,
+            onDismiss = { showLicenseDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun AboutLinkCard(
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClickLabel = value, onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
     }
@@ -242,15 +305,3 @@ private val licenseComponents: List<Pair<String, String>> = listOf(
     "libsu" to "Apache License 2.0",
     "Material Icons" to "Apache License 2.0",
 )
-
-@Suppress("DEPRECATION")
-private fun loadVersionText(context: Context): String = runCatching {
-    val packageManager = context.packageManager
-    val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
-    } else {
-        packageManager.getPackageInfo(context.packageName, 0)
-    }
-    val name = packageInfo.versionName?.takeIf { it.isNotBlank() } ?: "1.0"
-    "版本 $name（${packageInfo.longVersionCode}）"
-}.getOrDefault("版本 1.0")

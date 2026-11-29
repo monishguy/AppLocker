@@ -64,7 +64,32 @@ class RootBridge {
         }.getOrDefault(false)
     }
 
+    /**
+     * Root 隐私增强：销毁某应用的最近任务（task），让最近任务缩略图一并消失。
+     *
+     * 实测（Android 17）：单删快照文件无效（内存 TaskSnapshotCache 命中）；
+     * `cmd activity stack remove <taskId>` 可同时移除卡片 + 快照 + 进程（会冷启动）。
+     */
+    suspend fun removeRecentTask(packageName: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val dump = run("dumpsys activity recents") ?: return@runCatching false
+            val taskIds = TASK_REGEX.findAll(dump).mapNotNull { match ->
+                val id = match.groupValues[1]
+                val pkg = match.groupValues[2]
+                if (pkg == packageName) id else null
+            }.toList()
+            if (taskIds.isEmpty()) return@runCatching false
+            taskIds.forEach { id -> run("cmd activity stack remove $id") }
+            true
+        }.getOrDefault(false)
+    }
+
     fun invalidate() {
         cachedGranted = null
+    }
+
+    private companion object {
+        /** 匹配 dumpsys activity recents 中的 `Task{hash #123 type=... A=10086:pkg.name}`。 */
+        val TASK_REGEX = Regex("""Task\{[^}]*#(\d+)[^}]*A=\d+:([^}\s]+)""")
     }
 }

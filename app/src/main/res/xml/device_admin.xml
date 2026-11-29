@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 最小设备管理员策略：不申请任何实际策略。
+     设备管理员处于激活状态时，系统本身就会阻止本应用被直接卸载（需先停用管理员），
+     这正是「防止被卸载」所需的唯一能力，因此不使用 wipe-data / lock-screen 等敏感策略。 -->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies />
+</device-admin>

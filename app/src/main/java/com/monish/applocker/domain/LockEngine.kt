@@ -72,6 +72,12 @@ class LockEngine(
     fun onScreenOff() {
         container.sessionRepository.clearAll()
         shield.hide()
+        // 息屏也视作离开前台：root 隐私增强开启时清理最近任务缩略图。
+        lastTopPackage?.let { pkg ->
+            container.appConfigRepository.current[pkg]?.let { config ->
+                if (config.locked) maybeClearRecentTask(pkg)
+            }
+        }
         Log.i(TAG, "screen off -> relock all")
     }
 
@@ -112,6 +118,21 @@ class LockEngine(
         if (!config.locked) return
         val immediate = config.features.relockMinutes <= 0
         container.sessionRepository.onLeftForeground(packageName, nowUptime, immediate)
+        maybeClearRecentTask(packageName)
+    }
+
+    /**
+     * Root 隐私增强：被锁应用离开前台后销毁其最近任务（连同缩略图），避免最近任务泄露内容。
+     * 代价：应用冷启动、后台状态/下载可能中断；因此默认关闭，需用户在 Root 设置中开启。
+     */
+    private fun maybeClearRecentTask(packageName: String) {
+        val settings = container.settingsRepository.current
+        if (!settings.rootClearRecentsOnLeave || !settings.rootFeatureEnabled) return
+        if (container.blacklist.isProtected(packageName)) return
+        if (container.appConfigRepository.current[packageName]?.locked != true) return
+        container.appScope.launch {
+            runCatching { container.rootBridge.removeRecentTask(packageName) }
+        }
     }
 
     // ---------------------------------------------------------------- 解锁页回调

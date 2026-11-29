@@ -56,6 +56,9 @@ class SettingsRepository(
     suspend fun setRootAutoRestoreEnabled(enabled: Boolean) =
         update { it.copy(rootAutoRestoreEnabled = enabled) }
 
+    suspend fun setRootClearRecentsOnLeave(enabled: Boolean) =
+        update { it.copy(rootClearRecentsOnLeave = enabled) }
+
     suspend fun setTagDisplayAll(all: Boolean) = update { it.copy(tagDisplayAll = all) }
 
     suspend fun setDynamicColor(enabled: Boolean) = update { it.copy(dynamicColor = enabled) }
@@ -63,6 +66,9 @@ class SettingsRepository(
     suspend fun setDarkMode(option: DarkModeOption) = update { it.copy(darkMode = option) }
 
     suspend fun setAllowScreenshotsInApp(allowed: Boolean) = update { it.copy(allowScreenshotsInApp = allowed) }
+
+    suspend fun setDisguisePreset(preset: com.monish.applocker.core.model.DisguisePreset) =
+        update { it.copy(disguisePreset = preset) }
 
     private fun decode(json: String?): GlobalSettings {
         if (json.isNullOrBlank()) return GlobalSettings()

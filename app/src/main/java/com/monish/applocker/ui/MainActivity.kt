@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.monish.applocker.App
+import com.monish.applocker.core.disguise.DisguiseManager
 import com.monish.applocker.di.AppContainer
 import com.monish.applocker.service.AppLockAccessibilityService
 import com.monish.applocker.ui.about.AboutScreen
@@ -96,6 +97,15 @@ class MainActivity : ComponentActivity() {
                                 ComponentName(context, AppLockAccessibilityService::class.java),
                             )
                         }
+                    }
+                }
+            }
+
+            // 桌面伪装自愈：确保当前预设的 launcher alias 唯一启用（防止升级/桌面异常后图标消失）。
+            LaunchedEffect(settings.disguisePreset, bootLoaded) {
+                if (bootLoaded) {
+                    container.appScope.launch {
+                        runCatching { DisguiseManager.ensureApplied(this@MainActivity, settings.disguisePreset) }
                     }
                 }
             }

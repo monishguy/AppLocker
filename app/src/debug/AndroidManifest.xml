@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 仅 debug 构建：供 adb 做确定性 QA 的调试命令接收器（release 不包含）。 -->
+    <application>
+        <receiver
+            android:name=".debug.DebugCommandReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.monish.applocker.DEBUG_COMMAND" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

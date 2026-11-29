@@ -1,8 +1,10 @@
 package com.monish.applocker.ui.settings
 
 import android.app.Activity
+import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import androidx.biometric.BiometricManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,8 +28,12 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
@@ -38,7 +44,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,18 +80,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.monish.applocker.App
+import com.monish.applocker.R
+import com.monish.applocker.core.disguise.DisguiseManager
+import com.monish.applocker.core.disguise.DisguisePresets
 import com.monish.applocker.core.model.CredentialType
 import com.monish.applocker.core.model.DarkModeOption
+import com.monish.applocker.core.model.DisguisePreset
 import com.monish.applocker.core.model.GlobalSettings
 import com.monish.applocker.core.model.SortMode
 import com.monish.applocker.core.util.PermissionUtils
 import com.monish.applocker.service.AppLockAccessibilityService
+import com.monish.applocker.service.AppLockDeviceAdminReceiver
 import com.monish.applocker.service.NotificationGuardService
+import com.monish.applocker.ui.settings.components.AppLegalInfo
+import com.monish.applocker.ui.settings.components.DisguisePresetRow
+import com.monish.applocker.ui.settings.components.LegalTextDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -125,12 +142,34 @@ fun SettingsScreen(
     var showResetDialog by remember { mutableStateOf(false) }
     var resetAcknowledged by remember { mutableStateOf(false) }
     var resetting by remember { mutableStateOf(false) }
+    var pendingDisguisePreset by remember { mutableStateOf<DisguisePreset?>(null) }
+    var showLicenseDialog by remember { mutableStateOf(false) }
+    var showDisclaimerDialog by remember { mutableStateOf(false) }
+    var showRealUninstallDialog by remember { mutableStateOf(false) }
+    // 真实防卸载：设备管理员激活状态（ON_RESUME 时实时刷新，覆盖从系统设置返回的场景）。
+    var deviceAdminActive by remember { mutableStateOf(isDeviceAdminActive(context)) }
+    // 已跳转系统「添加设备管理员」页：返回后提示激活结果。
+    var pendingDeviceAdminRequest by remember { mutableStateOf(false) }
 
     val biometricAvailable = remember(context) { isBiometricAvailable(context) }
+    val versionText = remember(context) { AppLegalInfo.versionLine(context) }
+    val deviceAdminComponent = remember(context) {
+        ComponentName(context, AppLockDeviceAdminReceiver::class.java)
+    }
 
-    // 从系统设置返回后自动刷新权限状态。
+    // 从系统设置返回后自动刷新权限状态与设备管理员状态。
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         permissions = detectPermissions(context)
+        deviceAdminActive = isDeviceAdminActive(context)
+        if (pendingDeviceAdminRequest) {
+            pendingDeviceAdminRequest = false
+            val active = deviceAdminActive
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    if (active) "已启用防卸载" else "未启用防卸载，可在系统设置中检查",
+                )
+            }
+        }
     }
 
     val detectRoot: () -> Unit = {
@@ -178,6 +217,47 @@ fun SettingsScreen(
                 } else {
                     snackbarHostState.showSnackbar("重置失败，请重试")
                 }
+            }
+        }
+    }
+
+    // 真实防卸载 / 最近任务清理的可用条件：Root 增强已开启且当前已获得 root 授权。
+    val deviceAdminExplanation = stringResource(R.string.device_admin_explanation)
+    val rootEnhancementAvailable = settings.rootFeatureEnabled && rootGranted == true
+    // 真实防卸载开关：开启跳系统「添加设备管理员」授权页；关闭直接移除（可能抛 SecurityException，已捕获）。
+    val toggleAntiUninstall: (Boolean) -> Unit = { enabled ->
+        if (enabled) {
+            if (!deviceAdminActive) {
+                val started = runCatching {
+                    pendingDeviceAdminRequest = true
+                    context.startActivity(
+                        Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                            .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, deviceAdminComponent)
+                            .putExtra(
+                                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                deviceAdminExplanation,
+                            )
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                    true
+                }.getOrDefault(false)
+                if (!started) {
+                    pendingDeviceAdminRequest = false
+                    scope.launch { snackbarHostState.showSnackbar("无法打开设备管理员设置页") }
+                }
+            }
+        } else {
+            val removed = runCatching {
+                val dpm = context.getSystemService(DevicePolicyManager::class.java)
+                    ?: return@runCatching false
+                dpm.removeActiveAdmin(deviceAdminComponent)
+                !dpm.isAdminActive(deviceAdminComponent)
+            }.getOrDefault(false)
+            deviceAdminActive = isDeviceAdminActive(context)
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    if (removed) "已关闭防卸载" else "关闭失败，请在系统设置中停用设备管理员",
+                )
             }
         }
     }
@@ -374,6 +454,53 @@ fun SettingsScreen(
                             }
                         },
                     )
+                    SettingsDivider()
+                    // Root 隐私增强：离开被锁应用后由拦截引擎用 root 销毁其最近任务；本行只负责开关持久化。
+                    SettingsSwitchRow(
+                        icon = Icons.Filled.DeleteSweep,
+                        title = "离开被锁应用即销毁最近任务（Root）",
+                        subtitle = if (rootEnhancementAvailable) {
+                            "隐私增强：被锁应用一离开前台，就用 root 销毁它的最近任务卡片，避免最近任务缩略图泄露内容。" +
+                                "代价：应用会冷启动、后台状态/下载可能中断。默认关闭。"
+                        } else {
+                            "需要先启用 Root 增强并授权"
+                        },
+                        checked = settings.rootClearRecentsOnLeave,
+                        enabled = rootEnhancementAvailable,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                container.settingsRepository.setRootClearRecentsOnLeave(enabled)
+                                snackbarHostState.showSnackbar(
+                                    if (enabled) "已开启：离开被锁应用后将销毁其最近任务" else "已关闭最近任务清理",
+                                )
+                            }
+                        },
+                    )
+                    SettingsDivider()
+                    // 真实防卸载：设备管理员激活后系统会阻止本应用被直接卸载。
+                    SettingsSwitchRow(
+                        icon = Icons.Filled.Block,
+                        title = "防止被卸载（设备管理员）",
+                        subtitle = when {
+                            deviceAdminActive -> "已启用：他人无法直接卸载本应用"
+                            rootEnhancementAvailable -> "真实防护：启用后不能直接卸载本应用"
+                            else -> "需要先启用 Root 增强并授权"
+                        },
+                        checked = deviceAdminActive,
+                        enabled = rootEnhancementAvailable,
+                        onCheckedChange = toggleAntiUninstall,
+                    )
+                    Text(
+                        text = buildString {
+                            append("真实防护：启用后他人无法直接卸载本应用；真正的卸载需先在本设置关闭此项，再到系统设置卸载。")
+                            if (deviceAdminActive && !rootEnhancementAvailable) {
+                                append("当前可在 系统设置 → 安全 → 设备管理 中停用「应用锁」。")
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
                     Text(
                         text = "本应用不使用前台服务保活，无常驻通知；保护由系统绑定的无障碍服务承担。",
                         style = MaterialTheme.typography.bodySmall,
@@ -410,6 +537,32 @@ fun SettingsScreen(
                         subtitle = settings.darkMode.label,
                         onClick = { showDarkModeDialog = true },
                     )
+                }
+            }
+
+            // ---------------- 桌面伪装 ----------------
+            item(key = "disguise") {
+                Column {
+                    SectionHeader("桌面伪装")
+                    Text(
+                        text = "把桌面上的图标和名称伪装成常见工具（计算器/天气/阅读/短信）。" +
+                            "打开后仍会要求输入密码；解锁页封面也会同步伪装，不暴露真实用途。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val presets = DisguisePresets.all()
+                    presets.forEachIndexed { index, preset ->
+                        DisguisePresetRow(
+                            preset = preset,
+                            selected = settings.disguisePreset == preset,
+                            onClick = { pendingDisguisePreset = preset },
+                        )
+                        if (index != presets.lastIndex) {
+                            SettingsDivider()
+                        }
+                    }
                 }
             }
 
@@ -499,6 +652,51 @@ fun SettingsScreen(
                         title = "关于应用锁",
                         subtitle = "版本信息、隐私说明与已知限制",
                         onClick = onOpenAbout,
+                    )
+                }
+            }
+
+            // ---------------- 关于与免责声明 ----------------
+            item(key = "about_legal") {
+                Column {
+                    SectionHeader("关于与免责声明")
+                    SettingsInfoRow(
+                        icon = Icons.Filled.Info,
+                        title = "版本信息",
+                        value = versionText,
+                    )
+                    SettingsDivider()
+                    SettingsNavigationRow(
+                        icon = Icons.Filled.Share,
+                        title = "软件仓库",
+                        subtitle = AppLegalInfo.repositoryUrl,
+                        onClick = {
+                            if (!AppLegalInfo.openRepository(context)) {
+                                scope.launch { snackbarHostState.showSnackbar("无法打开浏览器") }
+                            }
+                        },
+                    )
+                    SettingsDivider()
+                    SettingsNavigationRow(
+                        icon = Icons.Filled.Description,
+                        title = "开源许可证",
+                        subtitle = AppLegalInfo.licenseLine,
+                        onClick = { showLicenseDialog = true },
+                    )
+                    SettingsDivider()
+                    SettingsNavigationRow(
+                        icon = Icons.Filled.Warning,
+                        title = "免责声明",
+                        subtitle = "使用前请阅读",
+                        onClick = { showDisclaimerDialog = true },
+                    )
+                    SettingsDivider()
+                    // 用户已知的伪装流程说明：真正的卸载入口在此，避免被「极速卸载」误导。
+                    SettingsNavigationRow(
+                        icon = Icons.Filled.DeleteForever,
+                        title = "真正的卸载方式",
+                        subtitle = "系统设置卸载，或先关闭「防止被卸载」",
+                        onClick = { showRealUninstallDialog = true },
                     )
                 }
             }
@@ -630,6 +828,99 @@ fun SettingsScreen(
             },
         )
     }
+
+    // ---------------- 桌面伪装切换确认 ----------------
+    val pendingPreset = pendingDisguisePreset
+    if (pendingPreset != null) {
+        val targetLabel = DisguisePresets.label(pendingPreset)
+        val previousPreset = settings.disguisePreset
+        val restoreDefault = pendingPreset == DisguisePreset.NONE
+        AlertDialog(
+            onDismissRequest = { pendingDisguisePreset = null },
+            title = { Text("切换桌面伪装") },
+            text = {
+                Text(
+                    if (restoreDefault) {
+                        "桌面图标与名称将恢复为「应用锁」。"
+                    } else {
+                        "桌面图标与名称将变为「$targetLabel」。打开应用仍需要密码；" +
+                            "解锁页封面也会显示为「$targetLabel」。切换后桌面可能需要几秒刷新，" +
+                            "若图标没变化可重启桌面/重新添加图标。"
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDisguisePreset = null
+                        if (pendingPreset != previousPreset) {
+                            scope.launch {
+                                container.settingsRepository.setDisguisePreset(pendingPreset)
+                                // alias 切换使用 DONT_KILL_APP，不应导致 Activity 重启。
+                                val applied = withContext(Dispatchers.IO) {
+                                    DisguiseManager.apply(context, pendingPreset)
+                                }
+                                if (applied) {
+                                    snackbarHostState.showSnackbar(
+                                        "已切换为「$targetLabel」；若桌面图标未刷新，请稍候或重启桌面",
+                                    )
+                                } else {
+                                    container.settingsRepository.setDisguisePreset(previousPreset)
+                                    snackbarHostState.showSnackbar("切换失败，请重试")
+                                }
+                            }
+                        }
+                    },
+                ) {
+                    Text("切换")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDisguisePreset = null }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
+    // ---------------- 真正的卸载方式 ----------------
+    if (showRealUninstallDialog) {
+        AlertDialog(
+            onDismissRequest = { showRealUninstallDialog = false },
+            title = { Text("真正的卸载方式") },
+            text = {
+                Text(
+                    "1. 若开启了「防止被卸载」，先在 系统设置 → 安全 → 设备管理 中停用「应用锁」；\n" +
+                        "2. 在 系统设置 → 应用 → 应用锁 → 卸载。\n\n" +
+                        "桌面上的「极速卸载」快捷方式只是伪装流程，不会真正卸载。" +
+                        "系统设置里显示的是应用本名「应用锁」，与桌面伪装无关。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showRealUninstallDialog = false }) {
+                    Text("知道了")
+                }
+            },
+        )
+    }
+
+    // ---------------- 开源许可证 ----------------
+    if (showLicenseDialog) {
+        LegalTextDialog(
+            title = "开源许可证",
+            text = AppLegalInfo.mitLicenseText,
+            onDismiss = { showLicenseDialog = false },
+        )
+    }
+
+    // ---------------- 免责声明 ----------------
+    if (showDisclaimerDialog) {
+        LegalTextDialog(
+            title = "免责声明",
+            text = AppLegalInfo.disclaimerText,
+            onDismiss = { showDisclaimerDialog = false },
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -652,6 +943,41 @@ private fun SettingsDivider() {
         modifier = Modifier.padding(start = 56.dp, end = 16.dp),
         color = MaterialTheme.colorScheme.outlineVariant,
     )
+}
+
+@Composable
+private fun SettingsInfoRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
@@ -967,6 +1293,12 @@ private fun detectPermissions(context: Context): PermissionSnapshot = Permission
     ),
     batteryOptimizationIgnored = PermissionUtils.isIgnoringBatteryOptimizations(context),
 )
+
+/** 设备管理员是否已激活（实时查询，设备管理员激活期间系统会阻止本应用被直接卸载）。 */
+private fun isDeviceAdminActive(context: Context): Boolean = runCatching {
+    val dpm = context.getSystemService(DevicePolicyManager::class.java) ?: return@runCatching false
+    dpm.isAdminActive(ComponentName(context, AppLockDeviceAdminReceiver::class.java))
+}.getOrDefault(false)
 
 private fun isBiometricAvailable(context: Context): Boolean = runCatching {
     BiometricManager.from(context).canAuthenticate(

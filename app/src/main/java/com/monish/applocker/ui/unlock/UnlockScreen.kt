@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -88,6 +91,8 @@ fun UnlockScreen(
     onBiometricClick: () -> Unit,
     onUnlocked: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 应用自身启动锁的伪装封面图标（drawable 资源）；null 时按包名加载真实图标。 */
+    iconRes: Int? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -306,12 +311,23 @@ fun UnlockScreen(
                 Spacer(Modifier.height(48.dp))
 
                 Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
-                    AppIcon(
-                        packageName = packageName,
-                        label = appLabel,
-                        size = 72.dp,
-                        corner = 20.dp,
-                    )
+                    if (iconRes != null) {
+                        Image(
+                            painter = painterResource(iconRes),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(20.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        AppIcon(
+                            packageName = packageName,
+                            label = appLabel,
+                            size = 72.dp,
+                            corner = 20.dp,
+                        )
+                    }
                     if (success) {
                         Box(
                             modifier = Modifier

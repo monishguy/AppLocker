@@ -43,6 +43,8 @@ class UnlockActivity : FragmentActivity() {
     private lateinit var container: AppContainer
     private var packageName: String = ""
     private var appLabel: String = ""
+    /** 自身启动锁的伪装封面图标（drawable 资源 id）。 */
+    private var selfIconRes: Int? = null
     /** true = 应用锁自身的启动锁（由 MainActivity 以 ActivityResult 启动，密码只认全局密码）。 */
     private var selfLock = false
     /** 失败限流作用域：独立密码按应用计数；否则全局密码按全局作用域计数。 */
@@ -83,7 +85,19 @@ class UnlockActivity : FragmentActivity() {
         }
         enableEdgeToEdge()
 
-        appLabel = if (selfLock) "应用锁" else container.installedAppsRepository.labelFor(packageName)
+        val disguisePreset = container.settingsRepository.current.disguisePreset
+        appLabel = if (selfLock) {
+            disguisePreset.label
+        } else {
+            container.installedAppsRepository.labelFor(packageName)
+        }
+        selfIconRes = if (selfLock && disguisePreset != com.monish.applocker.core.model.DisguisePreset.NONE) {
+            // 注意：painterResource 不支持 adaptive-icon（mipmap/ic_launcher），
+            // 默认「应用锁」继续走 AppIcon 加载真实图标，避免崩溃。
+            com.monish.applocker.core.disguise.DisguisePresets.iconRes(disguisePreset)
+        } else {
+            null
+        }
         val credential = container.credentialManager.credentialFor(packageName)
         if (credential == null) {
             // 未设置任何密码时无法验证，不建立会话直接结束（由盾/引擎继续拦截）。
@@ -129,6 +143,7 @@ class UnlockActivity : FragmentActivity() {
                     onBiometricClick = { showBiometricPrompt() },
                     onUnlocked = { handleUnlockSuccess() },
                     modifier = Modifier.fillMaxSize(),
+                    iconRes = selfIconRes,
                 )
                 // 页面显示 300ms 后自动唤起一次生物识别（条件满足时）。
                 LaunchedEffect(Unit) {

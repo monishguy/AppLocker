@@ -1,6 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">应用锁</string>
     <string name="accessibility_service_label">应用锁防护</string>
     <string name="accessibility_service_description">用于检测你已上锁的应用何时进入前台，以便立即显示解锁界面。仅读取窗口所属应用包名与窗口层级，不读取任何界面文字或内容。</string>
     <string name="notification_listener_label">应用锁 · 通知拦截</string>
+    <string name="disguise_calculator">计算器</string>
+    <string name="disguise_weather">天气</string>
+    <string name="disguise_reader">阅读</string>
+    <string name="disguise_messages">短信</string>
+
+    <!-- 桌面「极速卸载」shortcut（伪装的假卸载流程） -->
+    <string name="shortcut_fake_uninstall_short">极速卸载</string>
+    <string name="shortcut_fake_uninstall_long">极速卸载</string>
+
+    <!-- 设备管理员（真实防卸载）说明文案 -->
+    <string name="device_admin_explanation">启用后，卸载本应用前必须先在系统设置中停用设备管理员，可防止他人随意卸载应用锁。</string>
 </resources>

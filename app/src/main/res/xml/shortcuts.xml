@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 静态 shortcut 兜底：动态 shortcut 注册失败或启动器不展示动态项时，长按桌面图标仍可看到「极速卸载」。
+     与 App.onCreate 中动态注册的 id（fake_uninstall）保持一致；动态项存在时以动态项为准。 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_uninstall"
+        android:shortcutId="fake_uninstall"
+        android:shortcutLongLabel="@string/shortcut_fake_uninstall_long"
+        android:shortcutShortLabel="@string/shortcut_fake_uninstall_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.monish.applocker.ui.decoy.FakeUninstallActivity"
+            android:targetPackage="com.monish.applocker" />
+    </shortcut>
+</shortcuts>

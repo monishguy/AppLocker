@@ -31,6 +31,16 @@ enum class DarkModeOption(val label: String) {
     DARK("深色"),
 }
 
+/** 桌面伪装预设：只有本应用使用；别名类名与图标见 `core/disguise/DisguiseManager.kt`。 */
+@Serializable
+enum class DisguisePreset(val label: String) {
+    NONE("应用锁"),
+    CALCULATOR("计算器"),
+    WEATHER("天气"),
+    READER("阅读"),
+    MESSAGES("短信"),
+}
+
 /**
  * 加盐哈希后的凭证。字段均为 Base64 字符串，绝不保存明文。
  *
@@ -55,12 +65,16 @@ data class GlobalSettings(
     val rootFeatureEnabled: Boolean = false,
     /** Root 增强：开机/启动时用 root 自动恢复无障碍服务（省去手动重开）。 */
     val rootAutoRestoreEnabled: Boolean = false,
+    /** Root 隐私增强：被锁应用离开前台时销毁其最近任务（防止缩略图泄露，代价是冷启动）。 */
+    val rootClearRecentsOnLeave: Boolean = false,
     /** true：所有已开启功能的标签都显示；false：仅非默认功能显示标签。 */
     val tagDisplayAll: Boolean = true,
     val dynamicColor: Boolean = true,
     val darkMode: DarkModeOption = DarkModeOption.FOLLOW_SYSTEM,
     /** 主界面/设置是否允许截屏（解锁页永远禁止）。 */
     val allowScreenshotsInApp: Boolean = true,
+    /** 桌面伪装：应用图标/名称（解锁页封面也会同步伪装）。 */
+    val disguisePreset: DisguisePreset = DisguisePreset.NONE,
 ) {
     val hasCredential: Boolean get() = credential != null
 }
